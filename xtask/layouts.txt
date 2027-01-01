@@ -37,7 +37,6 @@ crates/blaze-build/src/compiled_world/shards.rs	VERSION	none
 crates/blaze-build/src/hot_sig.rs	ABI_TY_SCHEMA	not persisted: compile-time schema tag for ABI type hashing
 crates/blaze-build/src/schema_hash.rs	SCHEMA_DOMAIN	none
 crates/blaze-build/src/synthetic_item.rs	WITNESS_LAYOUT_PRINCIPAL	not persisted: synthetic item key for layout witnesses
-crates/blaze-cas/src/elias_fano.rs	MAGIC	none
 crates/blaze-cas/src/iblt.rs	MAGIC	not persisted: ephemeral reconciliation sketch on the remote wire
 crates/blaze-cas/src/iblt.rs	VERSION	not persisted: ephemeral reconciliation sketch on the remote wire
 crates/blaze-cas/src/plain/bottom.rs	MAGIC	none
@@ -57,8 +56,6 @@ crates/blaze-cas/src/plain/sidecar.rs	MAGIC	none
 crates/blaze-cas/src/plain/sidecar.rs	VERSION	none
 crates/blaze-cas/src/re_pgm.rs	MAGIC	none
 crates/blaze-cli-inputs/src/graph_payload.rs	MAGIC	test rejects_previous_magic
-crates/blaze-cli-journal/src/roster/mod.rs	MAGIC	none
-crates/blaze-cli-journal/src/roster/mod.rs	VERSION	none
 crates/blaze-cli-records/src/engine_listing_record.rs	JOIN_MAGIC	none
 crates/blaze-cli-records/src/engine_listing_record.rs	PART_MAGIC	none
 crates/blaze-cli-records/src/engine_listing_record.rs	VERSION	none
@@ -80,8 +77,6 @@ crates/blaze-drive/src/record.rs	MAGIC	none
 crates/blaze-driver/src/body_facts.rs	MAGIC	none
 crates/blaze-driver/src/line_record.rs	LINES_MAGIC	none
 crates/blaze-driver/src/line_record.rs	LINES_PLACED_MAGIC	none
-crates/blaze-engine/src/delta_answer.rs	DELTA_FORMAT_VERSION	none
-crates/blaze-engine/src/delta_answer.rs	DELTA_MAGIC	none
 crates/blaze-engine/src/pages.rs	FILE_SHARD_MAGIC	none
 crates/blaze-engine/src/pages.rs	PAGE_MAGIC	none
 crates/blaze-engine/src/pages.rs	PLACES_MAGIC	none
@@ -110,8 +105,6 @@ crates/blaze-export/src/start.rs	STATIC_PIE_DESC_MAGIC	not persisted: in-binary 
 crates/blaze-fetch/src/index/record.rs	FORMAT	none
 crates/blaze-fetch/src/index/record.rs	MAGIC	none
 crates/blaze-fetch/src/index/record.rs	VERSION_ROW	none
-crates/blaze-fetch/src/peer.rs	MAGIC	not persisted: LAN UDP peer probe wire magic
-crates/blaze-fetch/src/peer.rs	VERSION	not persisted: LAN UDP peer probe wire version
 crates/blaze-fetch/src/pkg_index.rs	MAGIC	none
 crates/blaze-fetch/src/pkg_index.rs	VERSION	none
 crates/blaze-format/src/format_core/declared.rs	SCHEMA	none
@@ -128,9 +121,6 @@ crates/blaze-format/src/format_core/verified.rs	SCHEMA	none
 crates/blaze-format/src/format_core/writer.rs	SCHEMA	none
 crates/blaze-format/src/lib.rs	SCHEMA	none
 crates/blaze-format/src/lib.rs	SPANS_SCHEMA	none
-crates/blaze-format/src/wire_codec.rs	MAGIC	test previous_magic_and_version_are_refused
-crates/blaze-format/src/wire_codec.rs	SCHEMA	none
-crates/blaze-format/src/wire_codec.rs	VERSION	test previous_magic_and_version_are_refused
 crates/blaze-format/src/zero_copy.rs	MAGIC	not persisted: unit test table identifier
 crates/blaze-format/src/zero_copy.rs	VERSION	none
 crates/blaze-grant-spec/src/wire.rs	VERSION_PREFIX	none
@@ -152,7 +142,6 @@ crates/blaze-ladder/src/front2/poly_canon.rs	LAYOUT_MASK	not persisted: in-memor
 crates/blaze-ladder/src/front2/tables/head.rs	MAGIC	none
 crates/blaze-ladder/src/front2/tables/head.rs	VERSION	none
 crates/blaze-ladder/src/front2/tables/task.rs	STRETCH_FRONT_MAGIC	test previous_stretch_front_magic_bsf0_is_rejected
-crates/blaze-ladder/src/hot_meta.rs	HOT_META_MAGIC	none
 crates/blaze-ladder/src/native_links.rs	TABLE_MAGIC	none
 crates/blaze-ladder/src/natives.rs	AR_MAGIC	none
 crates/blaze-ladder/src/natives.rs	NATIVE_FORMAT	none
@@ -221,25 +210,17 @@ crates/blaze-native/src/macho.rs	MH_MAGIC_64	none
 # blaze-fetch tests previous_magic_is_refused via its re-export. No local blaze-pack test yet.
 crates/blaze-pack/src/pack.rs	MAGIC	none
 crates/blaze-pins/src/lib.rs	ANSWERED_VERSION	none
-crates/blaze-pins/src/lib.rs	CARGO_VERSION	none
-crates/blaze-pins/src/lib.rs	CLANG_VERSION	none
-crates/blaze-pins/src/lib.rs	LLVM_VERSION	none
-crates/blaze-pins/src/lib.rs	RUSTC_VERSION	none
 crates/blaze-proc-macro/src/comptime_patch.rs	COMPTIME_PATCH_VERSION	test comptime_patch_previous_version_is_distinct
 crates/blaze-proc-macro/src/include_reads.rs	MAGIC	none
 crates/blaze-proc-macro/src/record.rs	HOST_VERSION	test an_answer_of_a_previous_host_version_is_not_read
 crates/blaze-proc-macro/src/table.rs	MAGIC	none
 crates/blaze-run/src/head.rs	MAGIC	none
 crates/blaze-run/src/head.rs	VERSION	none
-crates/blaze-run/src/judge.rs	MAGIC	none
-crates/blaze-run/src/judge.rs	VERSION	none
 crates/blaze-run/src/postings.rs	MAGIC	none
 crates/blaze-run/src/postings.rs	VERSION	none
 crates/blaze-run/src/registry.rs	ENTRY_VERSION	none
 crates/blaze-run/src/result.rs	MAGIC	none
 crates/blaze-run/src/result.rs	VERSION	test rejects_previous_version
-crates/blaze-run/src/tapes.rs	MAGIC	none
-crates/blaze-run/src/tapes.rs	VERSION	none
 crates/blaze-run/src/viewer.rs	VERSION	none
 crates/blaze-run/src/wire.rs	MAGIC	none
 crates/blaze-run/src/wire.rs	VERSION	none
